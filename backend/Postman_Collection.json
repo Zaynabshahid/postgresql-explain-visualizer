@@ -1,0 +1,939 @@
+{
+	"info": {
+		"_postman_id": "pg-explain-visualizer-v2",
+		"name": "PG Explain Visualizer API v2.0",
+		"description": "PostgreSQL EXPLAIN Plan Visualizer API - Complete endpoint collection including Plan Management, Caching, Multi-DB Connectors, and Health Monitoring.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"variable": [
+		{
+			"key": "base_url",
+			"value": "http://localhost:8000",
+			"type": "string"
+		},
+		{
+			"key": "plan_id",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "target_id",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "fingerprint",
+			"value": "",
+			"type": "string"
+		}
+	],
+	"item": [
+		{
+			"name": "Health & Monitoring",
+			"item": [
+				{
+					"name": "Quick Health Check",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/health",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "health"]
+						},
+						"description": "Quick health check - lightweight endpoint for load balancers"
+					}
+				},
+				{
+					"name": "Full Health Check",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/health/full",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "health", "full"]
+						},
+						"description": "Full component health check - checks database, analyzers, cache, storage"
+					}
+				},
+				{
+					"name": "Liveness Probe",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/health/live",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "health", "live"]
+						},
+						"description": "Kubernetes liveness probe - returns 200 if service is alive"
+					}
+				},
+				{
+					"name": "Readiness Probe",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/health/ready",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "health", "ready"]
+						},
+						"description": "Kubernetes readiness probe - checks database connectivity"
+					}
+				},
+				{
+					"name": "Baseline EXPLAIN Test",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/health/baseline",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "health", "baseline"]
+						},
+						"description": "Run baseline EXPLAIN to verify explain functionality"
+					}
+				},
+				{
+					"name": "Check Component Health",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/health/component/database",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "health", "component", "database"]
+						},
+						"description": "Check health of specific component (api, database, analyzers, cache, storage)"
+					}
+				},
+				{
+					"name": "Health History",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/health/history?limit=10",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "health", "history"],
+							"query": [
+								{
+									"key": "limit",
+									"value": "10"
+								}
+							]
+						},
+						"description": "Get recent health check history"
+					}
+				},
+				{
+					"name": "Health Summary",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/health/summary",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "health", "summary"]
+						},
+						"description": "Get simple status summary from last health check"
+					}
+				}
+			]
+		},
+		{
+			"name": "Plan Management",
+			"item": [
+				{
+					"name": "Ingest Plan",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.plan_id) {",
+									"    pm.collectionVariables.set('plan_id', jsonData.plan_id);",
+									"    pm.collectionVariables.set('fingerprint', jsonData.fingerprint);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"plan\": {\n        \"Plan\": {\n            \"Node Type\": \"Seq Scan\",\n            \"Relation Name\": \"users\",\n            \"Alias\": \"users\",\n            \"Startup Cost\": 0.00,\n            \"Total Cost\": 35.50,\n            \"Plan Rows\": 2550,\n            \"Plan Width\": 36\n        }\n    },\n    \"query_text\": \"SELECT * FROM users\",\n    \"server_id\": \"local-dev\",\n    \"database_name\": \"testdb\",\n    \"tags\": [\"test\", \"users-table\"]\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans/ingest",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans", "ingest"]
+						},
+						"description": "Ingest and normalize an EXPLAIN plan. Saves plan_id and fingerprint to collection variables."
+					}
+				},
+				{
+					"name": "Ingest Plan with ANALYZE",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.plan_id) {",
+									"    pm.collectionVariables.set('plan_id', jsonData.plan_id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"plan\": {\n        \"Plan\": {\n            \"Node Type\": \"Seq Scan\",\n            \"Relation Name\": \"orders\",\n            \"Alias\": \"orders\",\n            \"Startup Cost\": 0.00,\n            \"Total Cost\": 125.00,\n            \"Plan Rows\": 5000,\n            \"Plan Width\": 64,\n            \"Actual Startup Time\": 0.015,\n            \"Actual Total Time\": 12.456,\n            \"Actual Rows\": 4850,\n            \"Actual Loops\": 1,\n            \"Filter\": \"(status = 'active')\",\n            \"Rows Removed by Filter\": 150\n        },\n        \"Planning Time\": 0.125,\n        \"Execution Time\": 12.589\n    },\n    \"query_text\": \"SELECT * FROM orders WHERE status = 'active'\",\n    \"server_id\": \"prod-db-1\",\n    \"database_name\": \"ecommerce\",\n    \"tags\": [\"production\", \"orders\", \"analyzed\"],\n    \"ttl_seconds\": 86400\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans/ingest",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans", "ingest"]
+						},
+						"description": "Ingest a plan with ANALYZE data (actual execution metrics)"
+					}
+				},
+				{
+					"name": "Get Plan by ID",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans/{{plan_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans", "{{plan_id}}"]
+						},
+						"description": "Retrieve a stored plan by ID"
+					}
+				},
+				{
+					"name": "List All Plans",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans?limit=50",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans"],
+							"query": [
+								{
+									"key": "limit",
+									"value": "50"
+								}
+							]
+						},
+						"description": "List all stored plans with pagination"
+					}
+				},
+				{
+					"name": "List Plans by Server",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans?server_id=local-dev&limit=20",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans"],
+							"query": [
+								{
+									"key": "server_id",
+									"value": "local-dev"
+								},
+								{
+									"key": "limit",
+									"value": "20"
+								}
+							]
+						},
+						"description": "Filter plans by server ID"
+					}
+				},
+				{
+					"name": "List Plans by Tag",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans?tag=production",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans"],
+							"query": [
+								{
+									"key": "tag",
+									"value": "production"
+								}
+							]
+						},
+						"description": "Filter plans by tag"
+					}
+				},
+				{
+					"name": "Generate Fingerprint",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.fingerprint) {",
+									"    pm.collectionVariables.set('fingerprint', jsonData.fingerprint);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"plan\": {\n        \"Plan\": {\n            \"Node Type\": \"Hash Join\",\n            \"Join Type\": \"Inner\",\n            \"Total Cost\": 250.00,\n            \"Plans\": [\n                {\n                    \"Node Type\": \"Seq Scan\",\n                    \"Relation Name\": \"users\",\n                    \"Total Cost\": 35.50\n                },\n                {\n                    \"Node Type\": \"Hash\",\n                    \"Total Cost\": 100.00,\n                    \"Plans\": [\n                        {\n                            \"Node Type\": \"Seq Scan\",\n                            \"Relation Name\": \"orders\",\n                            \"Total Cost\": 100.00\n                        }\n                    ]\n                }\n            ]\n        }\n    },\n    \"level\": \"relational\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans/fingerprint",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans", "fingerprint"]
+						},
+						"description": "Generate fingerprint without storing. Levels: structural, relational, detailed, full"
+					}
+				},
+				{
+					"name": "Find Plans by Fingerprint",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans/fingerprint/{{fingerprint}}/plans",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans", "fingerprint", "{{fingerprint}}", "plans"]
+						},
+						"description": "Find all plans with the same fingerprint"
+					}
+				},
+				{
+					"name": "Get Plan Stats",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans/stats",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans", "stats"]
+						},
+						"description": "Get storage statistics"
+					}
+				},
+				{
+					"name": "Delete Plan",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans/{{plan_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans", "{{plan_id}}"]
+						},
+						"description": "Delete a stored plan by ID"
+					}
+				},
+				{
+					"name": "Cleanup Expired Plans",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans/cleanup",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans", "cleanup"]
+						},
+						"description": "Remove all expired plans from storage"
+					}
+				}
+			]
+		},
+		{
+			"name": "Cache Management",
+			"item": [
+				{
+					"name": "Get Cache Stats",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/stats",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "stats"]
+						},
+						"description": "Get cache statistics including hit rate, utilization"
+					}
+				},
+				{
+					"name": "List Cache Keys",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/keys",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "keys"]
+						},
+						"description": "List all cache keys"
+					}
+				},
+				{
+					"name": "List Cache Keys by Pattern",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/keys?pattern=plan:*",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "keys"],
+							"query": [
+								{
+									"key": "pattern",
+									"value": "plan:*"
+								}
+							]
+						},
+						"description": "List cache keys matching a glob pattern"
+					}
+				},
+				{
+					"name": "Get Cache Entry Info",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/entry/plan:{{plan_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "entry", "plan:{{plan_id}}"]
+						},
+						"description": "Get metadata about a cache entry (not the value)"
+					}
+				},
+				{
+					"name": "Get Cached Value",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/get/plan:{{plan_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "get", "plan:{{plan_id}}"]
+						},
+						"description": "Get a cached value by key"
+					}
+				},
+				{
+					"name": "Set Cache Value",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"key\": \"custom:my-data\",\n    \"value\": {\n        \"message\": \"Hello from cache\",\n        \"timestamp\": \"2026-02-01T12:00:00Z\"\n    },\n    \"ttl_seconds\": 3600\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/set",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "set"]
+						},
+						"description": "Set a custom cache value"
+					}
+				},
+				{
+					"name": "Delete Cache Key",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/key/custom:my-data",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "key", "custom:my-data"]
+						},
+						"description": "Delete a specific cache key"
+					}
+				},
+				{
+					"name": "Invalidate by Pattern",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/pattern/plan:*",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "pattern", "plan:*"]
+						},
+						"description": "Invalidate all cache keys matching pattern"
+					}
+				},
+				{
+					"name": "Cleanup Expired Entries",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/cleanup",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "cleanup"]
+						},
+						"description": "Remove all expired cache entries"
+					}
+				},
+				{
+					"name": "Clear All Cache",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/clear",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "clear"]
+						},
+						"description": "Clear entire cache - use with caution!"
+					}
+				},
+				{
+					"name": "Get Cached Plan",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/plan/{{plan_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "plan", "{{plan_id}}"]
+						},
+						"description": "Get a plan from cache (not storage)"
+					}
+				},
+				{
+					"name": "Warm Cache for Plan",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/cache/plan/{{plan_id}}/warm?ttl_seconds=7200",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "cache", "plan", "{{plan_id}}", "warm"],
+							"query": [
+								{
+									"key": "ttl_seconds",
+									"value": "7200"
+								}
+							]
+						},
+						"description": "Load a plan from storage into cache"
+					}
+				}
+			]
+		},
+		{
+			"name": "Connection Targets",
+			"item": [
+				{
+					"name": "Create Target",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.target_id) {",
+									"    pm.collectionVariables.set('target_id', jsonData.target_id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"name\": \"Local Development DB\",\n    \"host\": \"localhost\",\n    \"port\": 5432,\n    \"database\": \"postgres\",\n    \"username\": \"postgres\",\n    \"password\": \"your_password_here\",\n    \"ssl_mode\": \"prefer\",\n    \"min_pool_size\": 1,\n    \"max_pool_size\": 5,\n    \"connection_timeout\": 30,\n    \"command_timeout\": 60,\n    \"tags\": [\"development\", \"local\"],\n    \"description\": \"Local PostgreSQL for development\",\n    \"environment\": \"development\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/targets",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "targets"]
+						},
+						"description": "Create a new connection target"
+					}
+				},
+				{
+					"name": "Get Target by ID",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/targets/{{target_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "targets", "{{target_id}}"]
+						},
+						"description": "Get target details (password excluded)"
+					}
+				},
+				{
+					"name": "List All Targets",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/targets",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "targets"]
+						},
+						"description": "List all connection targets"
+					}
+				},
+				{
+					"name": "List Targets by Environment",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/targets?environment=production",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "targets"],
+							"query": [
+								{
+									"key": "environment",
+									"value": "production"
+								}
+							]
+						},
+						"description": "Filter targets by environment"
+					}
+				},
+				{
+					"name": "List Targets by Tag",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/targets?tag=primary",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "targets"],
+							"query": [
+								{
+									"key": "tag",
+									"value": "primary"
+								}
+							]
+						},
+						"description": "Filter targets by tag"
+					}
+				},
+				{
+					"name": "Update Target",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"name\": \"Updated Target Name\",\n    \"max_pool_size\": 10,\n    \"tags\": [\"development\", \"updated\"],\n    \"description\": \"Updated description\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/targets/{{target_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "targets", "{{target_id}}"]
+						},
+						"description": "Update target settings (only provided fields are changed)"
+					}
+				},
+				{
+					"name": "Test Connection",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/targets/{{target_id}}/test",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "targets", "{{target_id}}", "test"]
+						},
+						"description": "Test connection to target database"
+					}
+				},
+				{
+					"name": "Run EXPLAIN on Target",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/targets/{{target_id}}/explain?query=SELECT 1",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "targets", "{{target_id}}", "explain"],
+							"query": [
+								{
+									"key": "query",
+									"value": "SELECT 1"
+								}
+							]
+						},
+						"description": "Run EXPLAIN on the target database"
+					}
+				},
+				{
+					"name": "Get Connector Stats",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/targets/stats",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "targets", "stats"]
+						},
+						"description": "Get connector manager statistics"
+					}
+				},
+				{
+					"name": "Check Target Health",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/health/target/{{target_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "health", "target", "{{target_id}}"]
+						},
+						"description": "Check health of a specific connection target"
+					}
+				},
+				{
+					"name": "Delete Target",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/v1/targets/{{target_id}}",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "targets", "{{target_id}}"]
+						},
+						"description": "Delete a connection target"
+					}
+				}
+			]
+		},
+		{
+			"name": "Legacy Endpoints",
+			"item": [
+				{
+					"name": "Root",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/",
+							"host": ["{{base_url}}"],
+							"path": [""]
+						},
+						"description": "API root - check if running"
+					}
+				},
+				{
+					"name": "Explain Query",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"query\": \"SELECT * FROM pg_catalog.pg_tables LIMIT 10\",\n    \"analyze\": false\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/explain",
+							"host": ["{{base_url}}"],
+							"path": ["explain"]
+						},
+						"description": "Direct EXPLAIN on default database"
+					}
+				},
+				{
+					"name": "Analyze Hotspots",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"plan\": {\n        \"Plan\": {\n            \"Node Type\": \"Seq Scan\",\n            \"Relation Name\": \"users\",\n            \"Total Cost\": 35.50,\n            \"Plan Rows\": 2550\n        }\n    }\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans/analyze-hotspots",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans", "analyze-hotspots"]
+						},
+						"description": "Analyze plan hotspots"
+					}
+				},
+				{
+					"name": "Check Regression",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"query_hash\": \"abc123\",\n    \"plan\": {\n        \"Plan\": {\n            \"Node Type\": \"Seq Scan\",\n            \"Total Cost\": 100.0\n        }\n    },\n    \"store_baseline\": true\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/alerts/check",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "alerts", "check"]
+						},
+						"description": "Check for regressions or store baseline"
+					}
+				},
+				{
+					"name": "Get Index Suggestions",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"query\": \"SELECT * FROM users WHERE email = 'test@example.com'\",\n    \"plan\": {\n        \"Plan\": {\n            \"Node Type\": \"Seq Scan\",\n            \"Relation Name\": \"users\",\n            \"Filter\": \"(email = 'test@example.com')\",\n            \"Total Cost\": 100.0\n        }\n    }\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/advice/index-suggestions",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "advice", "index-suggestions"]
+						},
+						"description": "Get index recommendations"
+					}
+				},
+				{
+					"name": "Rewrite Query",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"query\": \"SELECT * FROM users WHERE id NOT IN (SELECT user_id FROM orders)\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/rewrite",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "rewrite"]
+						},
+						"description": "Get query rewrite suggestions"
+					}
+				},
+				{
+					"name": "Diff Plans",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"plan_a\": {\n        \"Plan\": {\n            \"Node Type\": \"Seq Scan\",\n            \"Relation Name\": \"users\",\n            \"Total Cost\": 100.0\n        }\n    },\n    \"plan_b\": {\n        \"Plan\": {\n            \"Node Type\": \"Index Scan\",\n            \"Relation Name\": \"users\",\n            \"Index Name\": \"users_pkey\",\n            \"Total Cost\": 8.5\n        }\n    }\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/plans/diff",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "plans", "diff"]
+						},
+						"description": "Compare two execution plans"
+					}
+				},
+				{
+					"name": "Detect Anomalies",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"plan\": {\n        \"Plan\": {\n            \"Node Type\": \"Nested Loop\",\n            \"Total Cost\": 50000.0,\n            \"Plan Rows\": 1000000\n        }\n    },\n    \"query\": \"SELECT * FROM users u, orders o WHERE u.id = o.user_id\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/v1/anomalies",
+							"host": ["{{base_url}}"],
+							"path": ["api", "v1", "anomalies"]
+						},
+						"description": "Detect anomalies in execution plan"
+					}
+				}
+			]
+		}
+	]
+}

@@ -7,12 +7,33 @@ from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 from pydantic import BaseModel
 from typing import Dict, Any, List, Optional
+from contextlib import asynccontextmanager
 
 sys.stdout.reconfigure(line_buffering=True)
-print("🚀 Loading main.py...", flush=True)
+print("Loading main.py...", flush=True)
 
 load_dotenv()
-app = FastAPI(title="PG Explain Visualizer API")
+
+# Startup and shutdown lifecycle
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    print("🚀 Starting up services...", flush=True)
+    from services.plan_cache import plan_cache
+    from services.health_inspector import health_inspector
+    print("✅ Services initialized", flush=True)
+    yield
+    # Shutdown
+    print("🛑 Shutting down services...", flush=True)
+    plan_cache.stop()
+    print("✅ Services shut down", flush=True)
+
+app = FastAPI(
+    title="PG Explain Visualizer API",
+    description="PostgreSQL EXPLAIN Plan Visualizer with advanced analysis features",
+    version="2.0.0",
+    lifespan=lifespan
+)
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -78,6 +99,19 @@ plan_differ = PlanDiff()
 anomaly_detector = AnomalyDetector()
 print("✅ Analyzers loaded", flush=True)
 
+# Include new routes
+print("Loading routes...", flush=True)
+from routes.plan_routes import router as plan_router
+from routes.cache_routes import router as cache_router
+from routes.connector_routes import router as connector_router
+from routes.health_routes import router as health_router
+
+app.include_router(plan_router)
+app.include_router(cache_router)
+app.include_router(connector_router)
+app.include_router(health_router)
+print("✅ Routes loaded", flush=True)
+
 # Request models
 class HotspotRequest(BaseModel):
     plan: Dict[str, Any]
@@ -103,7 +137,16 @@ class PlanCompareRequest(BaseModel):
 # API endpoints - register directly on app
 @app.get("/api/v1/health")
 async def health_check():
-    return {"status": "healthy", "modules": {"hotspot_analyzer": "ready", "regression_detector": "ready", "index_advisor": "ready", "query_rewriter": "ready", "plan_differ": "ready", "anomaly_detector": "ready"}, "version": "1.0.0"}
+    """Legacy health check - redirects to new comprehensive health endpoint."""
+    from services.health_inspector import health_inspector
+    health = await health_inspector.check_all()
+    return {
+        "status": health.status.value if hasattr(health.status, 'value') else health.status,
+        "modules": {name: comp.status.value if hasattr(comp.status, 'value') else comp.status 
+                    for name, comp in health.components.items()},
+        "version": health.version,
+        "uptime_seconds": round(health.uptime_seconds, 2)
+    }
 
 @app.post("/api/v1/plans/analyze-hotspots")
 async def analyze_hotspots(request: HotspotRequest):
@@ -170,4 +213,4 @@ async def detect_anomalies(request: AnomalyRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 print("✅ All routes registered directly on app", flush=True)
-print(f"✅ Registered {len([r for r in app.routes if hasattr(r, 'path') and '/api/v1' in r.path])} API routes", flush=True)
+print(f"✅ Registered {len([r for r in app.routes if hasattr(r, 'path')])} total routes", flush=True)
