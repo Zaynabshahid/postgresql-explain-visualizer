@@ -18,15 +18,15 @@ load_dotenv()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
-    print("🚀 Starting up services...", flush=True)
+    print(" Starting up services...", flush=True)
     from services.plan_cache import plan_cache
     from services.health_inspector import health_inspector
-    print("✅ Services initialized", flush=True)
+    print(" Services initialized", flush=True)
     yield
     # Shutdown
-    print("🛑 Shutting down services...", flush=True)
+    print(" Shutting down services...", flush=True)
     plan_cache.stop()
-    print("✅ Services shut down", flush=True)
+    print("Services shut down", flush=True)
 
 app = FastAPI(
     title="PG Explain Visualizer API",
@@ -97,7 +97,7 @@ index_advisor = IndexAdvisor()
 query_rewriter = QueryRewriter()
 plan_differ = PlanDiff()
 anomaly_detector = AnomalyDetector()
-print("✅ Analyzers loaded", flush=True)
+print(" Analyzers loaded", flush=True)
 
 # Include new routes
 print("Loading routes...", flush=True)
