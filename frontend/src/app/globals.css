@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --foreground-rgb: 0, 0, 0;
+  --background-start-rgb: 249, 250, 251;
+  --background-end-rgb: 255, 255, 255;
+}
+
+body {
+  color: rgb(0, 0, 0);
+  background: rgb(249, 250, 251);
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f1f1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a1a1a1;
+}
+
+/* Plan tree visualization */
+.plan-node {
+  @apply border rounded-lg p-3 bg-white shadow-sm transition-all duration-200;
+}
+
+.plan-node:hover {
+  @apply shadow-md border-blue-300;
+}
+
+.plan-node-seq-scan {
+  @apply border-l-4 border-l-red-500;
+}
+
+.plan-node-index-scan {
+  @apply border-l-4 border-l-green-500;
+}
+
+.plan-node-hash-join {
+  @apply border-l-4 border-l-blue-500;
+}
+
+.plan-node-nested-loop {
+  @apply border-l-4 border-l-yellow-500;
+}
+
+.plan-node-sort {
+  @apply border-l-4 border-l-purple-500;
+}
+
+.plan-node-aggregate {
+  @apply border-l-4 border-l-pink-500;
+}
