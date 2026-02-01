@@ -609,7 +609,7 @@ class ConnectorManager:
             description=row['description'],
             environment=row['environment'],
             status=ConnectionStatus(row['status']) if row['status'] else ConnectionStatus.UNKNOWN,
-            last_health_check=datetime.fromisoformat(row['last_health_check']) if row['last_health_check'] else None,
+            last_health_check=datetime.fromisoformat(row['last_health_check']) if row['last_health_check'] and isinstance(row['last_health_check'], str) else row['last_health_check'],
             last_error=row['last_error'],
             created_at=datetime.fromisoformat(row['created_at']) if isinstance(row['created_at'], str) else row['created_at'],
             updated_at=datetime.fromisoformat(row['updated_at']) if isinstance(row['updated_at'], str) else row['updated_at']

@@ -594,7 +594,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n    \"name\": \"Local Development DB\",\n    \"host\": \"localhost\",\n    \"port\": 5432,\n    \"database\": \"postgres\",\n    \"username\": \"postgres\",\n    \"password\": \"your_password_here\",\n    \"ssl_mode\": \"prefer\",\n    \"min_pool_size\": 1,\n    \"max_pool_size\": 5,\n    \"connection_timeout\": 30,\n    \"command_timeout\": 60,\n    \"tags\": [\"development\", \"local\"],\n    \"description\": \"Local PostgreSQL for development\",\n    \"environment\": \"development\"\n}"
+							"raw": "{\n    \"name\": \"Local Development DB\",\n    \"host\": \"localhost\",\n    \"port\": 5432,\n    \"database\": \"postgres\",\n    \"username\": \"postgres\",\n    \"password\": \"reeham441\",\n    \"ssl_mode\": \"prefer\",\n    \"min_pool_size\": 1,\n    \"max_pool_size\": 5,\n    \"connection_timeout\": 30,\n    \"command_timeout\": 60,\n    \"tags\": [\"development\", \"local\"],\n    \"description\": \"Local PostgreSQL for development\",\n    \"environment\": \"development\"\n}"
 						},
 						"url": {
 							"raw": "{{base_url}}/api/v1/targets",

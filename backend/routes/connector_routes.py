@@ -125,6 +125,19 @@ async def create_target(request: CreateTargetRequest):
         raise HTTPException(status_code=500, detail=f"Failed to create target: {str(e)}")
 
 
+# IMPORTANT: Static routes must come BEFORE dynamic /{target_id} routes
+@router.get("/stats", response_model=TargetStatsResponse)
+async def get_connector_stats():
+    """
+    Get connector manager statistics.
+    """
+    from services.connector_manager import connector_manager
+    
+    stats = connector_manager.get_stats()
+    
+    return TargetStatsResponse(**stats)
+
+
 @router.put("/{target_id}", response_model=TargetResponse)
 async def update_target(target_id: str, request: UpdateTargetRequest):
     """
@@ -237,18 +250,6 @@ async def test_target_connection(target_id: str):
     result = await connector_manager.test_connection(target_id)
     
     return TestConnectionResponse(**result)
-
-
-@router.get("/stats", response_model=TargetStatsResponse)
-async def get_connector_stats():
-    """
-    Get connector manager statistics.
-    """
-    from services.connector_manager import connector_manager
-    
-    stats = connector_manager.get_stats()
-    
-    return TargetStatsResponse(**stats)
 
 
 @router.post("/{target_id}/explain")
