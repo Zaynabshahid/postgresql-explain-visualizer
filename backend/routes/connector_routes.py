@@ -291,6 +291,166 @@ async def run_explain_on_target(target_id: str, query: str = Query(..., descript
         raise HTTPException(status_code=500, detail=f"Failed to run EXPLAIN: {str(e)}")
 
 
+@router.get("/{target_id}/schema")
+async def get_database_schema(target_id: str, schema: str = Query("public", description="Schema to browse")):
+    """
+    Get database schema information including tables and columns.
+    """
+    from services.connector_manager import connector_manager
+    
+    target = connector_manager.get_target(target_id, include_password=True)
+    if not target:
+        raise HTTPException(status_code=404, detail=f"Target {target_id} not found")
+    
+    try:
+        pool = await connector_manager.get_pool(target_id)
+        conn = await pool.acquire()
+        
+        try:
+            # Get all tables in the schema
+            tables_query = """
+                SELECT 
+                    t.table_name,
+                    t.table_type,
+                    pg_catalog.obj_description(pgc.oid, 'pg_class') as table_comment,
+                    (SELECT count(*) FROM information_schema.columns c 
+                     WHERE c.table_schema = t.table_schema AND c.table_name = t.table_name) as column_count
+                FROM information_schema.tables t
+                LEFT JOIN pg_catalog.pg_class pgc ON pgc.relname = t.table_name
+                LEFT JOIN pg_catalog.pg_namespace pgn ON pgn.oid = pgc.relnamespace AND pgn.nspname = t.table_schema
+                WHERE t.table_schema = $1
+                ORDER BY t.table_name
+            """
+            tables = await conn.fetch(tables_query, schema)
+            
+            # Get all columns for all tables in the schema
+            columns_query = """
+                SELECT 
+                    c.table_name,
+                    c.column_name,
+                    c.data_type,
+                    c.is_nullable,
+                    c.column_default,
+                    c.ordinal_position,
+                    pg_catalog.col_description(
+                        (SELECT oid FROM pg_catalog.pg_class WHERE relname = c.table_name 
+                         AND relnamespace = (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = c.table_schema)),
+                        c.ordinal_position
+                    ) as column_comment
+                FROM information_schema.columns c
+                WHERE c.table_schema = $1
+                ORDER BY c.table_name, c.ordinal_position
+            """
+            columns = await conn.fetch(columns_query, schema)
+            
+            # Get indexes
+            indexes_query = """
+                SELECT 
+                    t.relname as table_name,
+                    i.relname as index_name,
+                    ix.indisunique as is_unique,
+                    ix.indisprimary as is_primary,
+                    array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) as columns
+                FROM pg_index ix
+                JOIN pg_class t ON t.oid = ix.indrelid
+                JOIN pg_class i ON i.oid = ix.indexrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
+                WHERE n.nspname = $1
+                GROUP BY t.relname, i.relname, ix.indisunique, ix.indisprimary
+                ORDER BY t.relname, i.relname
+            """
+            indexes = await conn.fetch(indexes_query, schema)
+            
+            # Organize data by table
+            tables_data = []
+            columns_by_table = {}
+            indexes_by_table = {}
+            
+            for col in columns:
+                table_name = col['table_name']
+                if table_name not in columns_by_table:
+                    columns_by_table[table_name] = []
+                columns_by_table[table_name].append({
+                    'name': col['column_name'],
+                    'type': col['data_type'],
+                    'nullable': col['is_nullable'] == 'YES',
+                    'default': col['column_default'],
+                    'comment': col['column_comment']
+                })
+            
+            for idx in indexes:
+                table_name = idx['table_name']
+                if table_name not in indexes_by_table:
+                    indexes_by_table[table_name] = []
+                indexes_by_table[table_name].append({
+                    'name': idx['index_name'],
+                    'columns': idx['columns'],
+                    'is_unique': idx['is_unique'],
+                    'is_primary': idx['is_primary']
+                })
+            
+            for table in tables:
+                table_name = table['table_name']
+                tables_data.append({
+                    'name': table_name,
+                    'type': table['table_type'],
+                    'comment': table['table_comment'],
+                    'column_count': table['column_count'],
+                    'columns': columns_by_table.get(table_name, []),
+                    'indexes': indexes_by_table.get(table_name, [])
+                })
+            
+            return {
+                "target_id": target_id,
+                "target_name": target.name,
+                "database": target.database,
+                "schema": schema,
+                "tables": tables_data,
+                "table_count": len(tables_data)
+            }
+        finally:
+            await pool.release(conn)
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get schema: {str(e)}")
+
+
+@router.get("/{target_id}/schemas")
+async def list_schemas(target_id: str):
+    """
+    List all schemas in the database.
+    """
+    from services.connector_manager import connector_manager
+    
+    target = connector_manager.get_target(target_id, include_password=True)
+    if not target:
+        raise HTTPException(status_code=404, detail=f"Target {target_id} not found")
+    
+    try:
+        pool = await connector_manager.get_pool(target_id)
+        conn = await pool.acquire()
+        
+        try:
+            schemas_query = """
+                SELECT schema_name 
+                FROM information_schema.schemata
+                WHERE schema_name NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                ORDER BY schema_name
+            """
+            schemas = await conn.fetch(schemas_query)
+            
+            return {
+                "target_id": target_id,
+                "schemas": [s['schema_name'] for s in schemas]
+            }
+        finally:
+            await pool.release(conn)
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to list schemas: {str(e)}")
+
+
 # Helper functions
 def _target_to_response(target) -> TargetResponse:
     """Convert a ConnectionTarget to a TargetResponse."""
