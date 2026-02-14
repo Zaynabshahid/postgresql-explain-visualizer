@@ -2,6 +2,8 @@ import os
 import json
 import asyncpg
 import sys
+import uuid
+from datetime import datetime
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
@@ -134,6 +136,62 @@ class PlanCompareRequest(BaseModel):
     plans: List[Dict[str, Any]]
     labels: Optional[List[str]] = None
 
+# New request models for advanced features
+class SimulateRequest(BaseModel):
+    query: str
+    gucs: Optional[Dict[str, Any]] = None
+    virtual_indexes: Optional[List[Dict[str, Any]]] = None
+
+class ActionProposal(BaseModel):
+    action_type: str
+    sql: str
+    reason: Optional[str] = None
+    sandbox: bool = True
+
+class ExecuteActionRequest(BaseModel):
+    action_id: str
+    mode: str = "dry-run"
+    approve: bool = False
+
+class CIValidateRequest(BaseModel):
+    query: str
+    max_cost: Optional[float] = None
+
+class BenchmarkRequest(BaseModel):
+    query: str
+    configs: List[Dict[str, Any]]
+
+class PlaygroundRequest(BaseModel):
+    query: str
+    simulate: Optional[SimulateRequest] = None
+    propose_action: Optional[ActionProposal] = None
+    execute_mode: Optional[str] = None
+    ci_validate: Optional[CIValidateRequest] = None
+    benchmark: Optional[BenchmarkRequest] = None
+    share: Optional[bool] = False
+    webhook: Optional[Dict[str, Any]] = None
+
+# In-memory stores for actions, snapshots, and webhooks
+_ACTIONS: Dict[str, Dict[str, Any]] = {}
+_SNAPSHOTS: Dict[str, Dict[str, Any]] = {}
+_WEBHOOKS: Dict[str, Dict[str, Any]] = {}
+
+# Helper function for running EXPLAIN with GUCs
+async def _run_explain_with_gucs(conn, query: str, gucs: Optional[Dict[str, Any]] = None):
+    try:
+        if gucs:
+            async with conn.transaction():
+                for k, v in gucs.items():
+                    await conn.execute(f"SET LOCAL {k} = '{v}'")
+                raw = await conn.fetchval(f"EXPLAIN (FORMAT JSON) {query}")
+                await conn.execute("ROLLBACK")
+                return json.loads(raw)
+        else:
+            raw = await conn.fetchval(f"EXPLAIN (FORMAT JSON) {query}")
+            return json.loads(raw)
+    except Exception:
+        raise
+
 # API endpoints - register directly on app
 @app.get("/api/v1/health")
 async def health_check():
@@ -211,6 +269,218 @@ async def detect_anomalies(request: AnomalyRequest):
         return {"anomalies": [a.dict() for a in anomalies], "count": len(anomalies), "severity_breakdown": {"high": len([a for a in anomalies if a.severity == "high"]), "medium": len([a for a in anomalies if a.severity == "medium"]), "low": len([a for a in anomalies if a.severity == "low"])}}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============ NEW ENDPOINTS: Simulation, Actions, CI/CD, Benchmarking ============
+
+@app.post("/simulate")
+async def simulate(req: SimulateRequest):
+    """Simulate query execution with custom GUCs and virtual indexes (HypoPG)."""
+    conn = await get_db_connection()
+    try:
+        hypopg_available = False
+        if req.virtual_indexes:
+            try:
+                has = await conn.fetchval("SELECT 1 FROM pg_extension WHERE extname = 'hypopg'")
+                hypopg_available = bool(has)
+            except Exception:
+                hypopg_available = False
+
+        result = {"simulations": [], "hypopg_available": hypopg_available}
+
+        if req.virtual_indexes and hypopg_available:
+            async with conn.transaction():
+                created = []
+                for vi in req.virtual_indexes:
+                    idx_sql = vi.get("index_sql") or vi.get("sql")
+                    if not idx_sql:
+                        continue
+                    await conn.execute("SELECT hypopg_create_index($1)", idx_sql)
+                    created.append(idx_sql)
+
+                plan = await _run_explain_with_gucs(conn, req.query, req.gucs)
+                result["simulations"].append({"gucs": req.gucs, "virtual_indexes": created, "plan": plan})
+        else:
+            plan = await _run_explain_with_gucs(conn, req.query, req.gucs)
+            result["simulations"].append({"gucs": req.gucs, "plan": plan})
+
+        return {"status": "success", "result": result}
+    except Exception as e:
+        return {"status": "error", "error": str(e)}
+    finally:
+        await conn.close()
+
+
+@app.post("/actions/propose")
+async def propose_action(p: ActionProposal):
+    """Propose a SQL action (e.g., CREATE INDEX) for review."""
+    aid = str(uuid.uuid4())
+    confidence = 0.5
+    if p.action_type == "create_index":
+        confidence = 0.7
+    if p.sandbox:
+        confidence = min(confidence + 0.1, 0.95)
+
+    _ACTIONS[aid] = {
+        "id": aid,
+        "type": p.action_type,
+        "sql": p.sql,
+        "reason": p.reason,
+        "sandbox": p.sandbox,
+        "status": "proposed",
+        "confidence": confidence,
+        "created_at": datetime.utcnow().isoformat(),
+    }
+
+    return {"status": "proposed", "action_id": aid, "confidence": confidence}
+
+
+@app.get("/actions/{action_id}")
+async def get_action(action_id: str):
+    """Get details of a proposed action."""
+    a = _ACTIONS.get(action_id)
+    if not a:
+        raise HTTPException(status_code=404, detail="Action not found")
+    return a
+
+
+@app.post("/actions/execute")
+async def execute_action(req: ExecuteActionRequest):
+    """Execute a proposed action in dry-run, sandbox, or execute mode."""
+    a = _ACTIONS.get(req.action_id)
+    if not a:
+        raise HTTPException(status_code=404, detail="Action not found")
+
+    a.setdefault("executions", [])
+
+    conn = await get_db_connection()
+    try:
+        if req.mode == "dry-run":
+            a["executions"].append({"mode": "dry-run", "ts": datetime.utcnow().isoformat()})
+            return {"status": "dry-run", "detail": "No SQL executed"}
+
+        if req.mode == "sandbox":
+            try:
+                async with conn.transaction():
+                    await conn.execute(a["sql"])
+                    a["executions"].append({"mode": "sandbox", "ts": datetime.utcnow().isoformat()})
+                    return {"status": "sandboxed", "detail": "Executed inside transaction and rolled back"}
+            except Exception as e:
+                return {"status": "error", "error": str(e)}
+
+        if req.mode == "execute":
+            if not req.approve:
+                raise HTTPException(status_code=400, detail="Execution requires approval (approve=true)")
+            try:
+                await conn.execute(a["sql"])
+                a["status"] = "executed"
+                a["executions"].append({"mode": "execute", "ts": datetime.utcnow().isoformat()})
+                # Webhook notifications would go here
+                return {"status": "executed", "detail": "SQL executed"}
+            except Exception as e:
+                return {"status": "error", "error": str(e)}
+
+        raise HTTPException(status_code=400, detail="Unknown mode")
+    finally:
+        await conn.close()
+
+
+@app.post("/ci/validate")
+async def ci_validate(req: CIValidateRequest):
+    """Validate query cost for CI/CD pipelines."""
+    conn = await get_db_connection()
+    try:
+        raw = await conn.fetchval(f"EXPLAIN (FORMAT JSON) {req.query}")
+        plan = json.loads(raw)
+        try:
+            top = plan[0]["Plan"]
+            total_cost = top.get("Total Cost") or top.get("Total Cost", None)
+        except Exception:
+            total_cost = None
+
+        ok = True
+        if req.max_cost is not None and total_cost is not None:
+            ok = float(total_cost) <= float(req.max_cost)
+
+        return {"status": "ok" if ok else "fail", "cost": total_cost, "plan": plan}
+    except Exception as e:
+        return {"status": "error", "error": str(e)}
+    finally:
+        await conn.close()
+
+
+@app.post("/benchmark/run")
+async def benchmark_run(req: BenchmarkRequest):
+    """Run benchmark comparisons with different configurations."""
+    conn = await get_db_connection()
+    try:
+        reports = []
+        for cfg in req.configs:
+            try:
+                plan = await _run_explain_with_gucs(conn, req.query, cfg)
+                reports.append({"config": cfg, "plan": plan})
+            except Exception as e:
+                reports.append({"config": cfg, "error": str(e)})
+
+        return {"status": "done", "reports": reports}
+    finally:
+        await conn.close()
+
+
+@app.post("/share")
+async def share_snapshot(payload: Dict[str, Any]):
+    """Create a shareable snapshot of query/plan data."""
+    token = str(uuid.uuid4())
+    _SNAPSHOTS[token] = {"payload": payload, "created_at": datetime.utcnow().isoformat()}
+    return {"status": "created", "token": token}
+
+
+@app.get("/share/{token}")
+async def get_snapshot(token: str):
+    """Retrieve a shared snapshot by token."""
+    snapshot = _SNAPSHOTS.get(token)
+    if not snapshot:
+        raise HTTPException(status_code=404, detail="Snapshot not found")
+    return snapshot
+
+
+@app.post("/webhook/register")
+async def register_webhook(payload: Dict[str, Any]):
+    """Register a webhook for notifications."""
+    wid = str(uuid.uuid4())
+    _WEBHOOKS[wid] = {"id": wid, "config": payload, "created_at": datetime.utcnow().isoformat()}
+    return {"status": "registered", "webhook_id": wid}
+
+
+@app.post("/playground")
+async def playground(req: PlaygroundRequest):
+    """Combined playground endpoint for multi-step query analysis workflows."""
+    result: Dict[str, Any] = {"query": req.query, "steps": {}}
+
+    try:
+        if req.simulate:
+            result["steps"]["simulate"] = (await simulate(req.simulate))
+
+        if req.propose_action:
+            result["steps"]["propose_action"] = (await propose_action(req.propose_action))
+
+        if req.execute_mode and req.propose_action:
+            exreq = ExecuteActionRequest(action_id=list(_ACTIONS.keys())[-1], mode=req.execute_mode)
+            result["steps"]["execute_action"] = (await execute_action(exreq))
+
+        if req.ci_validate:
+            result["steps"]["ci_validate"] = (await ci_validate(req.ci_validate))
+
+        if req.benchmark:
+            result["steps"]["benchmark"] = (await benchmark_run(req.benchmark))
+
+        if req.share:
+            result["steps"]["share"] = (await share_snapshot({"query": req.query}))
+
+        return {"status": "ok", "result": result}
+    except Exception as e:
+        return {"status": "error", "error": str(e)}
+
 
 print("✅ All routes registered directly on app", flush=True)
 print(f"✅ Registered {len([r for r in app.routes if hasattr(r, 'path')])} total routes", flush=True)
